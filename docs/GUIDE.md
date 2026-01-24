@@ -100,13 +100,20 @@ sequenceDiagram
 ## Core Data Models
 
 ```python
-# Categories (12 types)
+# Categories (from src/models/startup.py)
 class Category(str, Enum):
     AI = "ai"
     SAAS = "saas"
     DEVELOPER_TOOLS = "developer-tools"
     ECOMMERCE = "ecommerce"
-    # ... 8 more
+    MARKETING = "marketing"
+    PRODUCTIVITY = "productivity"
+    FINANCE = "finance"
+    EDUCATION = "education"
+    HEALTH = "health"
+    ENTERTAINMENT = "entertainment"
+    SOCIAL = "social"
+    OTHER = "other"
 
 # Strategic recommendations
 class Recommendation(str, Enum):
@@ -132,8 +139,19 @@ class StartupData(BaseModel):
     scraped_at: datetime
 
     @computed_field
+    @property
     def mrr_dollars(self) -> Optional[float]:
         return self.mrr_cents / 100.0 if self.mrr_cents else None
+
+    @computed_field
+    @property
+    def revenue_30d_dollars(self) -> Optional[float]:
+        return self.revenue_30d_cents / 100.0 if self.revenue_30d_cents else None
+
+    @computed_field
+    @property
+    def asking_price_dollars(self) -> Optional[float]:
+        return self.asking_price_cents / 100.0 if self.asking_price_cents else None
 
 # Evaluation scores (weighted average)
 class EvaluationScores(BaseModel):
@@ -233,11 +251,11 @@ score = calculate_deal_score(
 ## Database Schema
 
 ```sql
-CREATE TABLE startups (
-    id INTEGER PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS startups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     slug TEXT UNIQUE NOT NULL,
     name TEXT NOT NULL,
-    url TEXT,
+    url TEXT NOT NULL,
     revenue_30d_cents INTEGER,
     mrr_cents INTEGER,
     asking_price_cents INTEGER,
@@ -252,8 +270,9 @@ CREATE TABLE startups (
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE UNIQUE INDEX idx_slug ON startups(slug);
-CREATE INDEX idx_for_sale ON startups(is_for_sale);
+CREATE INDEX IF NOT EXISTS idx_startups_slug ON startups(slug);
+CREATE INDEX IF NOT EXISTS idx_startups_is_for_sale ON startups(is_for_sale);
+CREATE INDEX IF NOT EXISTS idx_startups_scraped_at ON startups(scraped_at);
 ```
 
 ## Quick Start

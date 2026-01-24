@@ -108,25 +108,37 @@ class StartupData(BaseModel):
     @property
     def revenue_30d_dollars(self) -> Optional[float]:
         """30-day revenue in dollars."""
-        return self.revenue_30d_cents / 100.0 if self.revenue_30d_cents else None
+        return (
+            self.revenue_30d_cents / 100.0
+            if self.revenue_30d_cents is not None
+            else None
+        )
 
     @computed_field
     @property
     def mrr_dollars(self) -> Optional[float]:
         """MRR in dollars."""
-        return self.mrr_cents / 100.0 if self.mrr_cents else None
+        return self.mrr_cents / 100.0 if self.mrr_cents is not None else None
 
     @computed_field
     @property
     def asking_price_dollars(self) -> Optional[float]:
         """Asking price in dollars."""
-        return self.asking_price_cents / 100.0 if self.asking_price_cents else None
+        return (
+            self.asking_price_cents / 100.0
+            if self.asking_price_cents is not None
+            else None
+        )
 
     @computed_field
     @property
     def revenue_multiple(self) -> Optional[float]:
         """Calculate asking price / MRR multiple."""
-        if self.asking_price_cents and self.mrr_cents and self.mrr_cents > 0:
+        if (
+            self.asking_price_cents is not None
+            and self.mrr_cents is not None
+            and self.mrr_cents > 0
+        ):
             return self.asking_price_cents / self.mrr_cents
         return None
 
@@ -138,7 +150,9 @@ class Evaluation(BaseModel):
     scores: EvaluationScores
     recommendation: Recommendation
     reasoning: str
-    opportunities: list[str] = Field(default_factory=list)  # Specific improvement opportunities
+    opportunities: list[str] = Field(
+        default_factory=list
+    )  # Specific improvement opportunities
     risks: list[str] = Field(default_factory=list)  # Potential risks or concerns
     confidence: float = Field(ge=0.0, le=1.0, default=0.7)  # Confidence in evaluation
     evaluated_at: datetime = Field(default_factory=datetime.utcnow)

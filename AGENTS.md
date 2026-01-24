@@ -98,7 +98,7 @@ The following category strings are illustrative for agent reasoning and prompt d
 
 `ai`, `saas`, `developer-tools`, `ecommerce`, `fintech`, `healthtech`, `edtech`, `marketplace`, `social`, `productivity`, `analytics`, `other`
 
-The **canonical category taxonomy** is defined by the `Category` enum in `src/models/startup.py`.  
+The **canonical category taxonomy** is defined by the `Category` enum in `src/models/startup.py`.
 When writing tools, database code, or tests, always use the enum values from `models.startup` rather than hard-coding the examples above.
 
 ### Recommendations
@@ -113,7 +113,7 @@ For reasoning and calculations, think in **cents** to avoid floating-point issue
 - `arr_cents` - Annual revenue (typically computed as `mrr_cents × 12`, and may be derived rather than stored)
 - `asking_price_cents` - Acquisition price
 
-The **authoritative money fields** and their exact names/types are defined in the `StartupData` model in `src/models/startup.py`.  
+The **authoritative money fields** and their exact names/types are defined in the `StartupData` model in `src/models/startup.py`.
 When implementing or querying the database, rely on `StartupData` rather than this conceptual list.
 ## Rate Limits
 

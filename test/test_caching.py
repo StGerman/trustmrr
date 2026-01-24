@@ -42,7 +42,7 @@ async def test_deduplication():
 
         # Verify it was saved
         result = await repo.get_startup_by_slug("test-startup")
-        print(f"   ✓ Saved: {result['name']}, MRR: ${result['mrr_cents']/100:.2f}")
+        print(f"   ✓ Saved: {result['name']}, MRR: ${result['mrr_cents'] / 100:.2f}")
 
         # Update with new data
         startup_v2 = StartupData(
@@ -58,7 +58,7 @@ async def test_deduplication():
 
         # Verify it was updated (not duplicated)
         result = await repo.get_startup_by_slug("test-startup")
-        print(f"   ✓ Updated: {result['name']}, MRR: ${result['mrr_cents']/100:.2f}")
+        print(f"   ✓ Updated: {result['name']}, MRR: ${result['mrr_cents'] / 100:.2f}")
 
         # Count total records with this slug
         cursor = await conn.execute(
@@ -134,7 +134,7 @@ async def test_cache_lookup():
 
         hit_rate = len(hits) / len(test_slugs)
         print("\n3. Cache Statistics:")
-        print(f"   Hits: {len(hits)}/{len(test_slugs)} ({hit_rate*100:.0f}%)")
+        print(f"   Hits: {len(hits)}/{len(test_slugs)} ({hit_rate * 100:.0f}%)")
         print(f"   Misses: {len(misses)}/{len(test_slugs)}")
 
         # Cleanup
@@ -181,7 +181,7 @@ async def test_bulk_operations():
 
         print(f"   Found: {len(hits)} cached")
         print(f"   Missing: {len(misses)} not cached")
-        print(f"   Hit rate: {len(hits)/len(slugs_to_check)*100:.0f}%")
+        print(f"   Hit rate: {len(hits) / len(slugs_to_check) * 100:.0f}%")
 
         if len(hits) == 10 and len(misses) == 5:
             print("   ✅ PASS: Bulk lookup working correctly")
@@ -219,14 +219,14 @@ async def check_real_cache():
             result = await repo.get_startup_by_slug(slug)
             if result:
                 hits += 1
-                mrr = f"${result['mrr_cents']/100:,.0f}" if result["mrr_cents"] else "N/A"
+                mrr = f"${result['mrr_cents'] / 100:,.0f}" if result["mrr_cents"] else "N/A"
                 print(f"✅ {name:15} | MRR: {mrr:>15} | Scraped: {result['scraped_at']}")
             else:
                 print(f"❌ {name:15} | NOT IN CACHE")
 
         print("-" * 80)
         print(
-            f"Cache hit rate: {hits}/{len(evaluated_startups)} ({hits/len(evaluated_startups)*100:.0f}%)"
+            f"Cache hit rate: {hits}/{len(evaluated_startups)} ({hits / len(evaluated_startups) * 100:.0f}%)"
         )
 
 

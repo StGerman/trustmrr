@@ -118,18 +118,22 @@ class Recommendation(str, Enum):
 
 # Core startup data (money stored in cents!)
 class StartupData(BaseModel):
-    slug: str                  # Unique identifier
+    slug: str                           # Unique identifier
     name: str
     url: str
-    mrr_cents: int = 0         # Monthly recurring revenue
-    arr_cents: int = 0         # Annual (computed: mrr * 12)
-    asking_price_cents: int = 0
+    revenue_30d_cents: Optional[int]    # 30-day revenue
+    mrr_cents: Optional[int]            # Monthly recurring revenue
+    asking_price_cents: Optional[int]   # Asking price (if for sale)
+    categories: list[Category] = []     # Categories
+    pricing_tiers: list[PricingTier] = [] # Pricing tiers
+    tech_stack: list[str] = []          # Technologies used
+    business_info: Optional[BusinessInfo] # Business details
     is_for_sale: bool = False
-    categories: list[Category] = []
+    scraped_at: datetime
 
     @computed_field
-    def mrr_dollars(self) -> float:
-        return self.mrr_cents / 100
+    def mrr_dollars(self) -> Optional[float]:
+        return self.mrr_cents / 100.0 if self.mrr_cents else None
 
 # Evaluation scores (weighted average)
 class EvaluationScores(BaseModel):
@@ -159,11 +163,15 @@ await save_startup(
     slug="acme-saas",
     name="Acme SaaS",
     url="https://acme.com",
-    mrr=5000,              # $5,000/month → stored as 500000 cents
-    arr=60000,             # $60,000/year
-    asking_price=150000,   # $150K asking
+    revenue_30d_dollars=5000.0,    # $5,000 in 30 days
+    mrr_dollars=5000.0,            # $5,000/month → stored as 500000 cents
+    asking_price_dollars=150000.0, # $150K asking
     is_for_sale=True,
-    categories=["saas", "ai"]
+    categories=["saas", "ai"],
+    tech_stack=["Python", "React"],
+    description="SaaS platform for ...",
+    founder="Jane Doe",
+    country="USA"
 )
 ```
 
@@ -180,8 +188,10 @@ await evaluate_startup(
     growth_potential=9,
     value_for_money=8,
     recommendation="acquire",
-    confidence=0.85,
-    notes="Strong growth, reasonable multiple"
+    reasoning="Strong growth, reasonable multiple",
+    opportunities=["Add enterprise tier", "Expand to EU"],
+    risks=["High competition", "Market saturation"],
+    confidence=0.85
 )
 ```
 
@@ -190,8 +200,15 @@ await evaluate_startup(
 Queries startups marked for sale.
 
 ```python
-opportunities = await get_opportunities(min_arr=50000)
-# Returns: [{"slug": "...", "name": "...", "arr_cents": ...}, ...]
+opportunities = await get_opportunities(limit=20)
+# Returns JSON string:
+# [{
+#   "slug": "acme-saas",
+#   "name": "Acme SaaS",
+#   "mrr_dollars": 5000.0,
+#   "asking_price_dollars": 150000.0,
+#   "url": "https://acme.com"
+# }, ...]
 ```
 
 ### calculate_deal_score()
@@ -200,11 +217,17 @@ Analyzes acquisition metrics.
 
 ```python
 score = calculate_deal_score(
-    arr=60000,
-    asking_price=150000,
+    mrr_dollars=5000.0,
+    asking_price_dollars=150000.0,
     growth_rate=0.15
 )
-# Returns: {"arr_multiple": 2.5, "payback_months": 30, "assessment": "fair"}
+# Returns formatted string:
+# 📊 Deal Metrics:
+# - MRR Multiple: 30.0x
+# - ARR Multiple: 2.5x
+# - Annual Revenue: $60,000
+# - Payback Period: 2.3 years
+# - Assessment: 🟢 EXCELLENT DEAL
 ```
 
 ## Database Schema
@@ -215,17 +238,18 @@ CREATE TABLE startups (
     slug TEXT UNIQUE NOT NULL,
     name TEXT NOT NULL,
     url TEXT,
-    revenue_30d_cents INTEGER DEFAULT 0,
-    mrr_cents INTEGER DEFAULT 0,
-    arr_cents INTEGER DEFAULT 0,
-    asking_price_cents INTEGER DEFAULT 0,
-    is_for_sale BOOLEAN DEFAULT 0,
-    categories TEXT,           -- JSON array
-    pricing_tiers TEXT,        -- JSON array
-    business_info TEXT,        -- JSON object
-    evaluation TEXT,           -- JSON object
-    scraped_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    revenue_30d_cents INTEGER,
+    mrr_cents INTEGER,
+    asking_price_cents INTEGER,
+    categories JSON,           -- JSON array
+    pricing_tiers JSON,        -- JSON array
+    tech_stack JSON,           -- JSON array
+    business_info JSON,        -- JSON object
+    evaluation JSON,           -- JSON object
+    is_for_sale INTEGER DEFAULT 0,
+    scraped_at TEXT NOT NULL,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE UNIQUE INDEX idx_slug ON startups(slug);

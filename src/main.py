@@ -396,7 +396,7 @@ async def check_startup_cache(slugs: list[str]) -> str:
                 "cache_hits": hits,
                 "cache_misses": misses,
                 "hit_rate": hit_rate,
-                "summary": f"{len(hits)}/{len(slugs)} cached ({hit_rate*100:.0f}% hit rate)",
+                "summary": f"{len(hits)}/{len(slugs)} cached ({hit_rate * 100:.0f}% hit rate)",
             }
 
             return json.dumps(result, indent=2)
@@ -550,6 +550,9 @@ async def invoke(payload, context):
                 get_opportunities,
                 calculate_deal_score,
                 get_trustmrr_urls,
+                check_startup_cache,
+                get_cache_stats,
+                get_stale_startups,
             ]
             + tools,
         )

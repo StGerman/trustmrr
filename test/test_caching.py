@@ -8,13 +8,16 @@ import asyncio
 import sys
 from pathlib import Path
 
+import pytest
+
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from db import get_db_connection, StartupRepository, initialize_database
-from models.startup import StartupData, Category
+from db import StartupRepository, get_db_connection, initialize_database
+from models.startup import Category, StartupData
 
 
+@pytest.mark.asyncio
 async def test_deduplication():
     """Test that duplicate slugs are updated, not duplicated."""
     print("=" * 80)
@@ -31,7 +34,7 @@ async def test_deduplication():
             name="Test Startup v1",
             url="https://teststartup.com",
             mrr_cents=100000,  # $1,000
-            categories=[Category.SAAS]
+            categories=[Category.SAAS],
         )
 
         print("\n1. Saving initial version...")
@@ -47,7 +50,7 @@ async def test_deduplication():
             name="Test Startup v2 (Updated)",
             url="https://teststartup.com",
             mrr_cents=150000,  # $1,500 (increased)
-            categories=[Category.SAAS, Category.AI]
+            categories=[Category.SAAS, Category.AI],
         )
 
         print("\n2. Updating with same slug...")
@@ -59,8 +62,7 @@ async def test_deduplication():
 
         # Count total records with this slug
         cursor = await conn.execute(
-            "SELECT COUNT(*) as count FROM startups WHERE slug = ?",
-            ("test-startup",)
+            "SELECT COUNT(*) as count FROM startups WHERE slug = ?", ("test-startup",)
         )
         count = (await cursor.fetchone())["count"]
         print(f"\n3. Total records with slug 'test-startup': {count}")
@@ -75,6 +77,7 @@ async def test_deduplication():
         await conn.commit()
 
 
+@pytest.mark.asyncio
 async def test_cache_lookup():
     """Test cache hit/miss detection."""
     print("\n" + "=" * 80)
@@ -92,15 +95,15 @@ async def test_cache_lookup():
                 name="Cached Startup 1",
                 url="https://cached1.com",
                 mrr_cents=50000,
-                categories=[Category.SAAS]
+                categories=[Category.SAAS],
             ),
             StartupData(
                 slug="cached-startup-2",
                 name="Cached Startup 2",
                 url="https://cached2.com",
                 mrr_cents=75000,
-                categories=[Category.AI]
-            )
+                categories=[Category.AI],
+            ),
         ]
 
         print("\n1. Saving test startups to cache...")
@@ -110,10 +113,10 @@ async def test_cache_lookup():
 
         # Test cache lookups
         test_slugs = [
-            "cached-startup-1",    # Hit
-            "cached-startup-2",    # Hit
+            "cached-startup-1",  # Hit
+            "cached-startup-2",  # Hit
             "uncached-startup-3",  # Miss
-            "uncached-startup-4"   # Miss
+            "uncached-startup-4",  # Miss
         ]
 
         print("\n2. Checking cache for multiple slugs...")
@@ -130,7 +133,7 @@ async def test_cache_lookup():
                 print(f"   ❌ MISS: {slug}")
 
         hit_rate = len(hits) / len(test_slugs)
-        print(f"\n3. Cache Statistics:")
+        print("\n3. Cache Statistics:")
         print(f"   Hits: {len(hits)}/{len(test_slugs)} ({hit_rate*100:.0f}%)")
         print(f"   Misses: {len(misses)}/{len(test_slugs)}")
 
@@ -140,6 +143,7 @@ async def test_cache_lookup():
         await conn.commit()
 
 
+@pytest.mark.asyncio
 async def test_bulk_operations():
     """Test bulk cache checking."""
     print("\n" + "=" * 80)
@@ -158,7 +162,7 @@ async def test_bulk_operations():
                 name=f"Bulk Test {i}",
                 url=f"https://bulktest{i}.com",
                 mrr_cents=(i + 1) * 10000,
-                categories=[Category.SAAS]
+                categories=[Category.SAAS],
             )
             await repo.upsert_startup(startup)
         print("   ✓ Created 10 startups")
@@ -182,7 +186,7 @@ async def test_bulk_operations():
         if len(hits) == 10 and len(misses) == 5:
             print("   ✅ PASS: Bulk lookup working correctly")
         else:
-            print(f"   ❌ FAIL: Expected 10 hits and 5 misses")
+            print("   ❌ FAIL: Expected 10 hits and 5 misses")
 
         # Cleanup
         for i in range(10):
@@ -201,7 +205,7 @@ async def check_real_cache():
         ("rezi", "Rezi"),
         ("huskyapp", "HuskyApp"),
         ("followr", "Followr"),
-        ("launch-club", "Launch Club")
+        ("launch-club", "Launch Club"),
     ]
 
     async with get_db_connection() as conn:
@@ -215,13 +219,15 @@ async def check_real_cache():
             result = await repo.get_startup_by_slug(slug)
             if result:
                 hits += 1
-                mrr = f"${result['mrr_cents']/100:,.0f}" if result['mrr_cents'] else "N/A"
+                mrr = f"${result['mrr_cents']/100:,.0f}" if result["mrr_cents"] else "N/A"
                 print(f"✅ {name:15} | MRR: {mrr:>15} | Scraped: {result['scraped_at']}")
             else:
                 print(f"❌ {name:15} | NOT IN CACHE")
 
         print("-" * 80)
-        print(f"Cache hit rate: {hits}/{len(evaluated_startups)} ({hits/len(evaluated_startups)*100:.0f}%)")
+        print(
+            f"Cache hit rate: {hits}/{len(evaluated_startups)} ({hits/len(evaluated_startups)*100:.0f}%)"
+        )
 
 
 async def main():
@@ -241,6 +247,7 @@ async def main():
     except Exception as e:
         print(f"\n❌ Test failed with error: {e}")
         import traceback
+
         traceback.print_exc()
 
 

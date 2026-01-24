@@ -4,8 +4,7 @@ import json
 from typing import Optional
 
 import aiosqlite
-
-from models.startup import StartupData, Evaluation
+from models.startup import Evaluation, StartupData
 
 
 class StartupRepository:
@@ -48,7 +47,9 @@ class StartupRepository:
         categories_json = json.dumps([cat.value for cat in startup.categories])
         pricing_tiers_json = json.dumps([tier.model_dump() for tier in startup.pricing_tiers])
         tech_stack_json = json.dumps(startup.tech_stack)
-        business_info_json = json.dumps(startup.business_info.model_dump() if startup.business_info else None)
+        business_info_json = json.dumps(
+            startup.business_info.model_dump() if startup.business_info else None
+        )
 
         cursor = await self.conn.execute(
             query,

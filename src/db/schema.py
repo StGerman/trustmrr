@@ -2,7 +2,6 @@
 
 import aiosqlite
 
-
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS startups (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

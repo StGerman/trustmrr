@@ -6,7 +6,6 @@ from pathlib import Path
 
 import aiosqlite
 
-
 # Default database path (can be overridden with env var)
 DEFAULT_DB_PATH = Path.home() / ".trustmrr" / "trustmrr.db"
 DB_PATH = Path(os.getenv("TRUSTMRR_DB_PATH", str(DEFAULT_DB_PATH)))

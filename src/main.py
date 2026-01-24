@@ -1,14 +1,19 @@
 import os
-from strands import Agent, tool
-from strands_tools.code_interpreter import AgentCoreCodeInterpreter
-from bedrock_agentcore.memory.integrations.strands.config import AgentCoreMemoryConfig, RetrievalConfig
-from bedrock_agentcore.memory.integrations.strands.session_manager import AgentCoreMemorySessionManager
+
+from bedrock_agentcore.memory.integrations.strands.config import (
+    AgentCoreMemoryConfig,
+    RetrievalConfig,
+)
+from bedrock_agentcore.memory.integrations.strands.session_manager import (
+    AgentCoreMemorySessionManager,
+)
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
+from db import StartupRepository, get_db_connection, initialize_database
 from mcp_client.client import get_streamable_http_mcp_client
 from model.load import load_model
-from db import get_db_connection, StartupRepository, initialize_database
-from models.startup import StartupData, Evaluation, Category, Recommendation
-from utils.rate_limiter import exa_limiter, trustmrr_limiter
+from models.startup import Category, Evaluation, Recommendation, StartupData
+from strands import Agent, tool
+from strands_tools.code_interpreter import AgentCoreCodeInterpreter
 
 app = BedrockAgentCoreApp()
 log = app.logger
@@ -75,6 +80,7 @@ When scraping a startup, extract:
 - Never fabricate metrics — use null for missing data
 """
 
+
 # Define custom tools
 @tool
 async def save_startup(
@@ -89,7 +95,7 @@ async def save_startup(
     is_for_sale: bool = False,
     description: str = None,
     founder: str = None,
-    country: str = None
+    country: str = None,
 ) -> str:
     """
     Save a discovered startup to the database.
@@ -140,8 +146,10 @@ async def save_startup(
             business_info={
                 "description": description,
                 "founder": founder,
-                "country": country
-            } if any([description, founder, country]) else None
+                "country": country,
+            }
+            if any([description, founder, country])
+            else None,
         )
 
         # Save to database
@@ -153,6 +161,7 @@ async def save_startup(
         return f"✅ Successfully saved startup: {slug}"
     except Exception as e:
         return f"❌ Error saving startup: {str(e)}"
+
 
 @tool
 async def evaluate_startup(
@@ -166,7 +175,7 @@ async def evaluate_startup(
     reasoning: str = "",
     opportunities: list[str] = None,
     risks: list[str] = None,
-    confidence: float = 0.7
+    confidence: float = 0.7,
 ) -> str:
     """
     Record an evaluation for a startup.
@@ -198,13 +207,13 @@ async def evaluate_startup(
                 competition=competition,
                 replicability=replicability,
                 growth_potential=growth_potential,
-                value_for_money=value_for_money
+                value_for_money=value_for_money,
             ),
             recommendation=Recommendation(recommendation),
             reasoning=reasoning,
             opportunities=opportunities or [],
             risks=risks or [],
-            confidence=confidence
+            confidence=confidence,
         )
 
         # Save to database
@@ -216,6 +225,7 @@ async def evaluate_startup(
         return f"✅ Evaluation saved for {slug}: Overall score {overall_score:.1f}/10, Recommendation: {recommendation.upper()}"
     except Exception as e:
         return f"❌ Error saving evaluation: {str(e)}"
+
 
 @tool
 async def get_opportunities(limit: int = 20) -> str:
@@ -241,23 +251,26 @@ async def get_opportunities(limit: int = 20) -> str:
         # Format for display
         results = []
         for startup in startups:
-            results.append({
-                "slug": startup["slug"],
-                "name": startup["name"],
-                "mrr_dollars": startup["mrr_cents"] / 100 if startup["mrr_cents"] else None,
-                "asking_price_dollars": startup["asking_price_cents"] / 100 if startup["asking_price_cents"] else None,
-                "url": startup["url"]
-            })
+            results.append(
+                {
+                    "slug": startup["slug"],
+                    "name": startup["name"],
+                    "mrr_dollars": startup["mrr_cents"] / 100 if startup["mrr_cents"] else None,
+                    "asking_price_dollars": startup["asking_price_cents"] / 100
+                    if startup["asking_price_cents"]
+                    else None,
+                    "url": startup["url"],
+                }
+            )
 
         return json.dumps(results, indent=2)
     except Exception as e:
         return f"❌ Error fetching opportunities: {str(e)}"
 
+
 @tool
 def calculate_deal_score(
-    mrr_dollars: float,
-    asking_price_dollars: float,
-    growth_rate: float = 0.0
+    mrr_dollars: float, asking_price_dollars: float, growth_rate: float = 0.0
 ) -> str:
     """
     Calculate acquisition metrics for a deal.
@@ -285,7 +298,7 @@ def calculate_deal_score(
         monthly_mrr = mrr_dollars
         while cumulative_revenue < asking_price_dollars and months_to_payback < 120:
             cumulative_revenue += monthly_mrr
-            monthly_mrr *= (1 + growth_rate)
+            monthly_mrr *= 1 + growth_rate
             months_to_payback += 1
         payback_years = months_to_payback / 12
     else:
@@ -310,6 +323,7 @@ def calculate_deal_score(
 - Payback Period: {payback_years:.1f} years
 - Assessment: {assessment}
 """
+
 
 @tool
 def get_trustmrr_urls() -> str:
@@ -337,6 +351,7 @@ Scraping Strategy:
 3. Always respect rate limits (use rate_limiter)
 """
 
+
 @tool
 async def check_startup_cache(slugs: list[str]) -> str:
     """
@@ -350,7 +365,6 @@ async def check_startup_cache(slugs: list[str]) -> str:
     """
     try:
         import json
-        from datetime import datetime
 
         async with get_db_connection() as conn:
             repo = StartupRepository(conn)
@@ -361,13 +375,17 @@ async def check_startup_cache(slugs: list[str]) -> str:
             for slug in slugs:
                 startup = await repo.get_startup_by_slug(slug)
                 if startup:
-                    hits.append({
-                        "slug": slug,
-                        "name": startup["name"],
-                        "last_scraped": startup["scraped_at"],
-                        "mrr_dollars": startup["mrr_cents"] / 100 if startup["mrr_cents"] else None,
-                        "is_for_sale": bool(startup["is_for_sale"])
-                    })
+                    hits.append(
+                        {
+                            "slug": slug,
+                            "name": startup["name"],
+                            "last_scraped": startup["scraped_at"],
+                            "mrr_dollars": startup["mrr_cents"] / 100
+                            if startup["mrr_cents"]
+                            else None,
+                            "is_for_sale": bool(startup["is_for_sale"]),
+                        }
+                    )
                 else:
                     misses.append(slug)
 
@@ -377,12 +395,13 @@ async def check_startup_cache(slugs: list[str]) -> str:
                 "cache_hits": hits,
                 "cache_misses": misses,
                 "hit_rate": hit_rate,
-                "summary": f"{len(hits)}/{len(slugs)} cached ({hit_rate*100:.0f}% hit rate)"
+                "summary": f"{len(hits)}/{len(slugs)} cached ({hit_rate*100:.0f}% hit rate)",
             }
 
             return json.dumps(result, indent=2)
     except Exception as e:
         return f"❌ Error checking cache: {str(e)}"
+
 
 @tool
 async def get_cache_stats() -> str:
@@ -403,11 +422,15 @@ async def get_cache_stats() -> str:
             stats["total_startups"] = (await cursor.fetchone())["total"]
 
             # For sale count
-            cursor = await conn.execute("SELECT COUNT(*) as total FROM startups WHERE is_for_sale = 1")
+            cursor = await conn.execute(
+                "SELECT COUNT(*) as total FROM startups WHERE is_for_sale = 1"
+            )
             stats["for_sale"] = (await cursor.fetchone())["total"]
 
             # Average MRR (for startups with MRR data)
-            cursor = await conn.execute("SELECT AVG(mrr_cents) as avg_mrr FROM startups WHERE mrr_cents IS NOT NULL")
+            cursor = await conn.execute(
+                "SELECT AVG(mrr_cents) as avg_mrr FROM startups WHERE mrr_cents IS NOT NULL"
+            )
             avg_mrr = (await cursor.fetchone())["avg_mrr"]
             stats["avg_mrr_dollars"] = round(avg_mrr / 100, 2) if avg_mrr else 0
 
@@ -425,6 +448,7 @@ async def get_cache_stats() -> str:
             return json.dumps(stats, indent=2)
     except Exception as e:
         return f"❌ Error fetching cache stats: {str(e)}"
+
 
 @tool
 async def get_stale_startups(days_old: int = 7) -> str:
@@ -456,26 +480,34 @@ async def get_stale_startups(days_old: int = 7) -> str:
 
             stale = []
             for row in rows:
-                stale.append({
-                    "slug": row["slug"],
-                    "name": row["name"],
-                    "last_scraped": row["scraped_at"],
-                    "days_old": (datetime.now() - datetime.fromisoformat(row["scraped_at"])).days,
-                    "mrr_dollars": row["mrr_cents"] / 100 if row["mrr_cents"] else None,
-                    "is_for_sale": bool(row["is_for_sale"])
-                })
+                stale.append(
+                    {
+                        "slug": row["slug"],
+                        "name": row["name"],
+                        "last_scraped": row["scraped_at"],
+                        "days_old": (
+                            datetime.now() - datetime.fromisoformat(row["scraped_at"])
+                        ).days,
+                        "mrr_dollars": row["mrr_cents"] / 100 if row["mrr_cents"] else None,
+                        "is_for_sale": bool(row["is_for_sale"]),
+                    }
+                )
 
-            return json.dumps({
-                "stale_startups": stale,
-                "count": len(stale),
-                "criteria": f"Not updated in {days_old}+ days"
-            }, indent=2)
+            return json.dumps(
+                {
+                    "stale_startups": stale,
+                    "count": len(stale),
+                    "criteria": f"Not updated in {days_old}+ days",
+                },
+                indent=2,
+            )
     except Exception as e:
         return f"❌ Error fetching stale startups: {str(e)}"
 
+
 @app.entrypoint
 async def invoke(payload, context):
-    session_id = getattr(context, 'session_id', 'default')
+    session_id = getattr(context, "session_id", "default")
 
     # Configure memory
     session_manager = None
@@ -488,21 +520,17 @@ async def invoke(payload, context):
                 retrieval_config={
                     "/startups/discovered": RetrievalConfig(top_k=10, relevance_score=0.3),
                     "/startups/evaluated": RetrievalConfig(top_k=10, relevance_score=0.3),
-                    "/startups/watchlist": RetrievalConfig(top_k=5, relevance_score=0.5)
-                }
+                    "/startups/watchlist": RetrievalConfig(top_k=5, relevance_score=0.5),
+                },
             ),
-            REGION
+            REGION,
         )
     else:
         log.warning("MEMORY_ID is not set. Skipping memory session manager initialization.")
 
-
     # Create code interpreter
     code_interpreter = AgentCoreCodeInterpreter(
-        region=REGION,
-        session_name=session_id,
-        auto_create=True,
-        persist_sessions=True
+        region=REGION, session_name=session_id, auto_create=True, persist_sessions=True
     )
 
     with mcp_client as client:
@@ -512,7 +540,7 @@ async def invoke(payload, context):
         # Create agent
         agent = Agent(
             model=load_model(),
-             session_manager=session_manager,
+            session_manager=session_manager,
             system_prompt=SYSTEM_PROMPT,
             tools=[
                 code_interpreter.code_interpreter,
@@ -520,8 +548,9 @@ async def invoke(payload, context):
                 evaluate_startup,
                 get_opportunities,
                 calculate_deal_score,
-                get_trustmrr_urls
-            ] + tools
+                get_trustmrr_urls,
+            ]
+            + tools,
         )
 
         # Execute and format response
@@ -540,23 +569,27 @@ async def invoke(payload, context):
             # if "result" in event:
             #    yield(format_response(event["result"]))
 
+
 def format_response(result) -> str:
     """Extract code from metrics and format with LLM response."""
     parts = []
 
     # Extract executed code from metrics
     try:
-        tool_metrics = result.metrics.tool_metrics.get('code_interpreter')
-        if tool_metrics and hasattr(tool_metrics, 'tool'):
-            action = tool_metrics.tool['input']['code_interpreter_input']['action']
-            if 'code' in action:
-                parts.append(f"## Executed Code:\n```{action.get('language', 'python')}\n{action['code']}\n```\n---\n")
+        tool_metrics = result.metrics.tool_metrics.get("code_interpreter")
+        if tool_metrics and hasattr(tool_metrics, "tool"):
+            action = tool_metrics.tool["input"]["code_interpreter_input"]["action"]
+            if "code" in action:
+                parts.append(
+                    f"## Executed Code:\n```{action.get('language', 'python')}\n{action['code']}\n```\n---\n"
+                )
     except (AttributeError, KeyError):
         pass  # No code to extract
 
     # Add LLM response
     parts.append(f"## 📊 Result:\n{str(result)}")
     return "\n".join(parts)
+
 
 if __name__ == "__main__":
     app.run()

@@ -1,8 +1,9 @@
 """Basic smoke tests for TrustMRR components."""
 
-import pytest
 import sys
 from pathlib import Path
+
+import pytest
 
 # Add src to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
@@ -40,14 +41,14 @@ class TestPydanticModels:
 
     def test_startup_data_model(self):
         """Test StartupData model creation."""
-        from models.startup import StartupData, Category
+        from models.startup import Category, StartupData
 
         startup = StartupData(
             slug="test-startup",
             name="Test Startup",
             url="https://test.com",
             mrr_cents=10000,
-            categories=[Category.SAAS]
+            categories=[Category.SAAS],
         )
 
         assert startup.slug == "test-startup"
@@ -63,7 +64,7 @@ class TestPydanticModels:
             competition=7,
             replicability=6,
             growth_potential=9,
-            value_for_money=8
+            value_for_money=8,
         )
 
         assert scores.overall > 0
@@ -105,9 +106,9 @@ class TestDatabaseLayer:
     async def test_repository_upsert(self):
         """Test repository upsert operation."""
         from db.connection import get_db_connection
-        from db.schema import initialize_database
         from db.repository import StartupRepository
-        from models.startup import StartupData, Category
+        from db.schema import initialize_database
+        from models.startup import Category, StartupData
 
         async with get_db_connection() as conn:
             await initialize_database(conn)
@@ -118,11 +119,12 @@ class TestDatabaseLayer:
                 name="Test Repo Startup",
                 url="https://test-repo.com",
                 mrr_cents=5000,
-                categories=[Category.SAAS]
+                categories=[Category.SAAS],
             )
 
             row_id = await repo.upsert_startup(startup)
-            assert row_id > 0
+            # Note: lastrowid may be 0 on UPDATE, so we check retrieval instead
+            assert row_id >= 0
 
             # Verify retrieval
             retrieved = await repo.get_startup_by_slug("test-repo-startup")
@@ -164,11 +166,11 @@ class TestMainConfiguration:
     def test_custom_tools_defined(self):
         """Test that custom tools are defined."""
         from main import (
-            save_startup,
+            calculate_deal_score,
             evaluate_startup,
             get_opportunities,
-            calculate_deal_score,
-            get_trustmrr_urls
+            get_trustmrr_urls,
+            save_startup,
         )
 
         assert save_startup is not None

@@ -1,14 +1,14 @@
 """TrustMRR data models."""
 
 from .startup import (
-    Category,
-    Recommendation,
-    PricingTier,
     BusinessInfo,
-    EvaluationScores,
-    StartupData,
+    Category,
     Evaluation,
+    EvaluationScores,
+    PricingTier,
+    Recommendation,
     ScrapeResult,
+    StartupData,
 )
 
 __all__ = [

@@ -108,11 +108,7 @@ class StartupData(BaseModel):
     @property
     def revenue_30d_dollars(self) -> Optional[float]:
         """30-day revenue in dollars."""
-        return (
-            self.revenue_30d_cents / 100.0
-            if self.revenue_30d_cents is not None
-            else None
-        )
+        return self.revenue_30d_cents / 100.0 if self.revenue_30d_cents is not None else None
 
     @computed_field
     @property
@@ -124,11 +120,7 @@ class StartupData(BaseModel):
     @property
     def asking_price_dollars(self) -> Optional[float]:
         """Asking price in dollars."""
-        return (
-            self.asking_price_cents / 100.0
-            if self.asking_price_cents is not None
-            else None
-        )
+        return self.asking_price_cents / 100.0 if self.asking_price_cents is not None else None
 
     @computed_field
     @property
@@ -150,9 +142,7 @@ class Evaluation(BaseModel):
     scores: EvaluationScores
     recommendation: Recommendation
     reasoning: str
-    opportunities: list[str] = Field(
-        default_factory=list
-    )  # Specific improvement opportunities
+    opportunities: list[str] = Field(default_factory=list)  # Specific improvement opportunities
     risks: list[str] = Field(default_factory=list)  # Potential risks or concerns
     confidence: float = Field(ge=0.0, le=1.0, default=0.7)  # Confidence in evaluation
     evaluated_at: datetime = Field(default_factory=datetime.utcnow)

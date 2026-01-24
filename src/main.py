@@ -256,7 +256,9 @@ async def get_opportunities(limit: int = 20) -> str:
                 {
                     "slug": startup["slug"],
                     "name": startup["name"],
-                    "mrr_dollars": startup["mrr_cents"] / 100 if startup["mrr_cents"] is not None else None,
+                    "mrr_dollars": startup["mrr_cents"] / 100
+                    if startup["mrr_cents"] is not None
+                    else None,
                     "asking_price_dollars": startup["asking_price_cents"] / 100
                     if startup["asking_price_cents"] is not None
                     else None,
@@ -489,7 +491,9 @@ async def get_stale_startups(days_old: int = 7) -> str:
                         "days_old": (
                             datetime.now() - datetime.fromisoformat(row["scraped_at"])
                         ).days,
-                        "mrr_dollars": row["mrr_cents"] / 100 if row["mrr_cents"] is not None else None,
+                        "mrr_dollars": row["mrr_cents"] / 100
+                        if row["mrr_cents"] is not None
+                        else None,
                         "is_for_sale": bool(row["is_for_sale"]),
                     }
                 )

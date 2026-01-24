@@ -1,0 +1,26 @@
+# Ruff configuration
+# https://docs.astral.sh/ruff/
+
+# Line length (applies to both linting and formatting)
+line-length = 100
+
+[lint]
+# Enable pycodestyle (`E`), Pyflakes (`F`), and import sorting (`I`)
+select = ["E", "F", "I"]
+
+# Allow autofix for all enabled rules
+fixable = ["ALL"]
+unfixable = []
+
+# Ignore specific rules
+ignore = ["E501"]  # Line too long (let formatter handle it)
+
+# Allow unused variables when underscore-prefixed
+dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
+
+[format]
+# Use double quotes for strings
+quote-style = "double"
+
+# Indent with 4 spaces
+indent-style = "space"

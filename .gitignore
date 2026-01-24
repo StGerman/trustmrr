@@ -26,6 +26,7 @@ wheels/
 
 # Virtual environments
 venv/
+.venv/
 ENV/
 env/
 
@@ -35,6 +36,22 @@ env/
 *.swp
 *.swo
 *~
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+*.cover
+
+# Logs
+*.log
+logs/
+
+# AWS/Bedrock deployment
+.agentcore/
+cdk.out/
+.aws-sam/
 
 # OS
 .DS_Store

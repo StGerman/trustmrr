@@ -92,22 +92,29 @@ Define with `@tool` decorator in `main.py` before agent initialization.
 
 ## Data Models
 
-### Categories (12 types)
+### Categories (conceptual examples)
+
+The following category strings are illustrative for agent reasoning and prompt design:
 
 `ai`, `saas`, `developer-tools`, `ecommerce`, `fintech`, `healthtech`, `edtech`, `marketplace`, `social`, `productivity`, `analytics`, `other`
+
+The **canonical category taxonomy** is defined by the `Category` enum in `src/models/startup.py`.  
+When writing tools, database code, or tests, always use the enum values from `models.startup` rather than hard-coding the examples above.
 
 ### Recommendations
 
 `REPLICATE` (build competitor), `IMPROVE` (better version), `PIVOT` (adjacent market), `ACQUIRE` (buy it), `PASS` (skip)
 
-### Money Storage
+### Money Storage (conceptual examples)
 
-**Always stored in cents** to avoid floating-point issues:
+For reasoning and calculations, think in **cents** to avoid floating-point issues. Example fields:
 
 - `mrr_cents` - Monthly recurring revenue
-- `arr_cents` - Annual (computed: mrr × 12)
+- `arr_cents` - Annual revenue (typically computed as `mrr_cents × 12`, and may be derived rather than stored)
 - `asking_price_cents` - Acquisition price
 
+The **authoritative money fields** and their exact names/types are defined in the `StartupData` model in `src/models/startup.py`.  
+When implementing or querying the database, rely on `StartupData` rather than this conceptual list.
 ## Rate Limits
 
 | API      | Limit      |

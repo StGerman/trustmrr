@@ -8,12 +8,13 @@ from bedrock_agentcore.memory.integrations.strands.session_manager import (
     AgentCoreMemorySessionManager,
 )
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
+from strands import Agent, tool
+from strands_tools.code_interpreter import AgentCoreCodeInterpreter
+
 from db import StartupRepository, get_db_connection, initialize_database
 from mcp_client.client import get_streamable_http_mcp_client
 from model.load import load_model
 from models.startup import Category, Evaluation, Recommendation, StartupData
-from strands import Agent, tool
-from strands_tools.code_interpreter import AgentCoreCodeInterpreter
 
 app = BedrockAgentCoreApp()
 log = app.logger

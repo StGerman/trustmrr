@@ -4,6 +4,7 @@ import json
 from typing import Optional
 
 import aiosqlite
+
 from models.startup import Evaluation, StartupData
 
 

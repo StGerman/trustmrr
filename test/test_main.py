@@ -136,11 +136,11 @@ class TestRateLimiter:
     """Test rate limiter configuration."""
 
     def test_exa_limiter_exists(self):
-        """Test Exa limiter is configured."""
+        """Test Exa limiter is configured (5 req/min for dual-model optimization)."""
         from utils.rate_limiter import exa_limiter
 
         assert exa_limiter is not None
-        assert exa_limiter.max_rate == 10
+        assert exa_limiter.max_rate == 5  # Reduced for cache-aware batch processing
         assert exa_limiter.time_period == 60
 
     def test_trustmrr_limiter_exists(self):

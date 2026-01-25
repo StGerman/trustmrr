@@ -1,4 +1,7 @@
 import os
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
 
 from bedrock_agentcore.memory.integrations.strands.config import (
     AgentCoreMemoryConfig,
@@ -13,7 +16,7 @@ from strands_tools.code_interpreter import AgentCoreCodeInterpreter
 
 from db import StartupRepository, get_db_connection, initialize_database
 from mcp_client.client import get_streamable_http_mcp_client
-from model.load import load_model
+from model.load import load_haiku_model, load_model
 from models.startup import Category, Evaluation, Recommendation, StartupData
 
 app = BedrockAgentCoreApp()
@@ -25,7 +28,53 @@ REGION = os.getenv("AWS_REGION")
 # Import AgentCore Gateway as Streamable HTTP MCP Client
 mcp_client = get_streamable_http_mcp_client()
 
-# System prompt for TrustMRR Analyst
+
+# Cost tracking for dual-model architecture
+@dataclass
+class CostMetrics:
+    """Track API costs across Haiku and Sonnet models."""
+
+    haiku_input_tokens: int = 0
+    haiku_output_tokens: int = 0
+    sonnet_input_tokens: int = 0
+    sonnet_output_tokens: int = 0
+    cache_hits: int = 0
+    api_calls_saved: int = 0
+    _start_time: datetime = field(default_factory=datetime.now)
+
+    @property
+    def haiku_cost(self) -> float:
+        """Haiku cost: $0.25/MTok input + $1.25/MTok output"""
+        return (self.haiku_input_tokens * 0.25 + self.haiku_output_tokens * 1.25) / 1_000_000
+
+    @property
+    def sonnet_cost(self) -> float:
+        """Sonnet cost: $3/MTok input + $15/MTok output"""
+        return (self.sonnet_input_tokens * 3 + self.sonnet_output_tokens * 15) / 1_000_000
+
+    @property
+    def total_cost(self) -> float:
+        return self.haiku_cost + self.sonnet_cost
+
+    def to_dict(self) -> dict:
+        return {
+            "haiku_input_tokens": self.haiku_input_tokens,
+            "haiku_output_tokens": self.haiku_output_tokens,
+            "sonnet_input_tokens": self.sonnet_input_tokens,
+            "sonnet_output_tokens": self.sonnet_output_tokens,
+            "haiku_cost_usd": round(self.haiku_cost, 6),
+            "sonnet_cost_usd": round(self.sonnet_cost, 6),
+            "total_cost_usd": round(self.total_cost, 6),
+            "cache_hits": self.cache_hits,
+            "api_calls_saved": self.api_calls_saved,
+            "session_duration_seconds": (datetime.now() - self._start_time).total_seconds(),
+        }
+
+
+# Global cost tracker (reset per session)
+_cost_metrics = CostMetrics()
+
+# System prompt for TrustMRR Analyst (Sonnet - Strategic Analysis)
 SYSTEM_PROMPT = """
 # Role
 You are TrustMRR Analyst — an expert startup evaluator that discovers, analyzes,
@@ -38,6 +87,16 @@ Scrape TrustMRR.com to find promising startups and provide actionable recommenda
 - **PIVOT**: Take the core idea in a different direction (better market fit)
 - **ACQUIRE**: Purchase the startup (strong metrics, fair price)
 - **PASS**: Not worth pursuing (saturated market, weak metrics, overpriced)
+
+# Cache Strategy
+Trust cached startup data for 30-90 days to minimize API costs. Follow this workflow:
+1. ALWAYS check `check_startup_cache()` before scraping any startup
+2. Trust cached data <30 days old (skip scraping)
+3. Optionally refresh data 30-90 days old
+4. Require refresh for data >90 days old
+5. For for-sale startups, refresh if data >7 days old (high priority)
+6. Use `get_cache_stats()` to understand database health
+7. Use `get_stale_startups()` to prioritize refresh targets
 
 # Evaluation Criteria
 Score each startup 1-10 on:
@@ -58,6 +117,7 @@ Score each startup 1-10 on:
 - Use `get_opportunities` to query startups for sale
 - Use `get_cache_stats` for database statistics and health
 - Use `get_stale_startups` to find data needing refresh
+- Use `plan_scraping_batch` to optimize batch scraping with cache awareness
 
 # Data Extraction
 When scraping a startup, extract:
@@ -79,6 +139,61 @@ When scraping a startup, extract:
 - If scraping fails, note the error and try alternative approaches
 - Mark uncertain data with confidence levels
 - Never fabricate metrics — use null for missing data
+"""
+
+# System prompt for Scraping Agent (Haiku - Data Extraction)
+SCRAPING_SYSTEM_PROMPT = """
+# Role
+You are a data extraction specialist focused on accurately scraping startup data
+from TrustMRR.com with cache-aware efficiency.
+
+# Mission
+Extract startup data accurately following the schema. Minimize API costs through
+intelligent cache usage and batch processing.
+
+# Cache-First Workflow
+1. ALWAYS check `check_startup_cache(slugs)` FIRST before any scraping
+2. Trust cached data <30 days old (no scraping needed)
+3. For for-sale startups, refresh if data >7 days old
+4. Use `plan_scraping_batch()` to prioritize and chunk work
+5. Process max 5 startups at a time (Exa rate limit: 5 req/min)
+
+# Data Extraction Schema
+When scraping, extract ALL available fields:
+- **slug**: Unique identifier from URL (e.g., 'startup-name')
+- **name**: Startup display name
+- **url**: Full TrustMRR URL
+- **mrr_dollars**: Monthly recurring revenue (number)
+- **revenue_30d_dollars**: 30-day revenue (number)
+- **asking_price_dollars**: Sale price if listed (number)
+- **is_for_sale**: Boolean
+- **categories**: Array of category strings
+- **tech_stack**: Array of technology names
+- **description**: Business description
+- **founder**: Founder name
+- **country**: Country of operation
+
+# Tool Usage
+- Use Exa.ai search to find startup listings
+- Use Exa.ai crawl to extract detailed page data
+- Use `check_startup_cache()` before any scraping
+- Use `plan_scraping_batch()` for batch optimization
+- Use `save_startup()` to persist extracted data
+- Use `get_cache_stats()` to monitor database health
+
+# Batch Processing
+1. Receive list of target slugs/URLs
+2. Check cache for existing data
+3. Filter to only stale/missing entries
+4. Chunk into batches of 5
+5. Process each batch with rate limiting
+6. Return structured results with slugs saved
+
+# Error Handling
+- On rate limit error: wait 60 seconds, retry
+- On scraping failure: log error, continue with next item
+- Always return partial results rather than failing completely
+- Include error details in response for transparency
 """
 
 
@@ -466,7 +581,7 @@ async def get_stale_startups(days_old: int = 7) -> str:
     """
     try:
         import json
-        from datetime import datetime, timedelta
+        from datetime import timedelta
 
         cutoff = (datetime.now() - timedelta(days=days_old)).isoformat()
 
@@ -510,9 +625,334 @@ async def get_stale_startups(days_old: int = 7) -> str:
         return f"❌ Error fetching stale startups: {str(e)}"
 
 
+@tool
+async def plan_scraping_batch(slugs: list[str], max_stale_days: int = 30) -> str:
+    """
+    Plan a cache-aware scraping batch by checking cache and filtering by staleness.
+    Chunks work into batches of 5 to respect Exa.ai rate limits.
+
+    Args:
+        slugs: List of startup slugs to potentially scrape
+        max_stale_days: Consider data stale if older than this many days (default 30)
+
+    Returns:
+        JSON with to_scrape (chunked), cached_fresh, cached_stale arrays
+    """
+    try:
+        import json
+        from datetime import timedelta
+
+        async with get_db_connection() as conn:
+            repo = StartupRepository(conn)
+
+            cached_fresh = []
+            cached_stale = []
+            to_scrape = []
+
+            freshness_cutoff = (datetime.now() - timedelta(days=max_stale_days)).isoformat()
+            # For-sale startups use stricter 7-day window
+            for_sale_cutoff = (datetime.now() - timedelta(days=7)).isoformat()
+
+            for slug in slugs:
+                startup = await repo.get_startup_by_slug(slug)
+                if startup:
+                    scraped_at = startup["scraped_at"]
+                    is_for_sale = bool(startup["is_for_sale"])
+
+                    # Use stricter cutoff for for-sale startups
+                    cutoff = for_sale_cutoff if is_for_sale else freshness_cutoff
+
+                    if scraped_at >= cutoff:
+                        cached_fresh.append(
+                            {
+                                "slug": slug,
+                                "name": startup["name"],
+                                "scraped_at": scraped_at,
+                                "is_for_sale": is_for_sale,
+                            }
+                        )
+                    else:
+                        cached_stale.append(
+                            {
+                                "slug": slug,
+                                "name": startup["name"],
+                                "scraped_at": scraped_at,
+                                "is_for_sale": is_for_sale,
+                            }
+                        )
+                        to_scrape.append(slug)
+                else:
+                    to_scrape.append(slug)
+
+            # Prioritize: uncached first, then stale for-sale, then stale regular
+            # Sort stale items by for_sale status (True first) and age
+            stale_for_sale = [s["slug"] for s in cached_stale if s["is_for_sale"]]
+            stale_regular = [s["slug"] for s in cached_stale if not s["is_for_sale"]]
+            uncached = [s for s in to_scrape if s not in [x["slug"] for x in cached_stale]]
+
+            prioritized = uncached + stale_for_sale + stale_regular
+
+            # Chunk into batches of 5
+            batch_size = 5
+            batches = [
+                prioritized[i : i + batch_size] for i in range(0, len(prioritized), batch_size)
+            ]
+
+            # Update cost metrics for cache hits
+            global _cost_metrics
+            _cost_metrics.cache_hits += len(cached_fresh)
+            _cost_metrics.api_calls_saved += len(cached_fresh)
+
+            return json.dumps(
+                {
+                    "to_scrape_batches": batches,
+                    "total_to_scrape": len(prioritized),
+                    "cached_fresh": cached_fresh,
+                    "cached_stale": [s["slug"] for s in cached_stale],
+                    "summary": f"{len(cached_fresh)} fresh (skip), {len(cached_stale)} stale (refresh), {len(uncached)} new (scrape)",
+                    "batch_count": len(batches),
+                    "rate_limit_note": "Process 1 batch every 60 seconds (5 req/min limit)",
+                },
+                indent=2,
+            )
+    except Exception as e:
+        return f"❌ Error planning scraping batch: {str(e)}"
+
+
+@tool
+def get_cost_metrics() -> str:
+    """
+    Get cost tracking metrics for the current session.
+    Reports token usage and estimated costs for Haiku and Sonnet models.
+
+    Returns:
+        JSON with token counts, costs, and efficiency metrics
+    """
+    import json
+
+    global _cost_metrics
+    metrics = _cost_metrics.to_dict()
+
+    # Add cost comparison
+    if metrics["total_cost_usd"] > 0:
+        # Estimate what it would cost if all done with Sonnet
+        total_tokens = (
+            metrics["haiku_input_tokens"]
+            + metrics["haiku_output_tokens"]
+            + metrics["sonnet_input_tokens"]
+            + metrics["sonnet_output_tokens"]
+        )
+        all_sonnet_cost = (total_tokens * 9) / 1_000_000  # Avg $9/MTok for Sonnet
+        metrics["estimated_all_sonnet_cost_usd"] = round(all_sonnet_cost, 6)
+        if all_sonnet_cost > 0:
+            metrics["savings_percentage"] = round(
+                (1 - metrics["total_cost_usd"] / all_sonnet_cost) * 100, 1
+            )
+
+    return json.dumps(metrics, indent=2)
+
+
+# Routing keywords for intelligent request classification
+SCRAPING_KEYWORDS = {"scrape", "extract", "crawl", "fetch", "discover", "save", "collect", "gather"}
+EVALUATION_KEYWORDS = {"evaluate", "analyze", "recommend", "score", "compare", "decide", "assess"}
+
+
+def classify_request(prompt: str) -> str:
+    """
+    Classify the user's request to determine which agent(s) to use.
+
+    Returns:
+        'haiku' - scraping only
+        'sonnet' - evaluation only (all data cached)
+        'pipeline' - scraping then evaluation
+        'general' - default to Sonnet for general queries
+    """
+    prompt_lower = prompt.lower()
+    words = set(prompt_lower.split())
+
+    has_scraping = bool(words & SCRAPING_KEYWORDS)
+    has_evaluation = bool(words & EVALUATION_KEYWORDS)
+
+    # Extract potential slugs from prompt (alphanumeric with hyphens)
+    potential_slugs = re.findall(r"\b[a-z][a-z0-9-]{2,30}\b", prompt_lower)
+
+    if has_scraping and has_evaluation:
+        return "pipeline"
+    elif has_scraping:
+        return "haiku"
+    elif has_evaluation and potential_slugs:
+        # Will check cache to determine if we can do evaluation-only
+        return "sonnet_or_pipeline"
+    else:
+        return "general"
+
+
+async def check_all_cached(slugs: list[str]) -> bool:
+    """Check if all given slugs are cached and fresh."""
+    from datetime import timedelta
+
+    async with get_db_connection() as conn:
+        repo = StartupRepository(conn)
+        freshness_cutoff = (datetime.now() - timedelta(days=30)).isoformat()
+
+        for slug in slugs:
+            startup = await repo.get_startup_by_slug(slug)
+            if not startup or startup["scraped_at"] < freshness_cutoff:
+                return False
+    return True
+
+
+def create_scraping_agent(mcp_tools: list, session_manager) -> Agent:
+    """
+    Create a Haiku-based agent optimized for data extraction.
+    Uses cheaper model for scraping tasks.
+    """
+    scraping_tools = [
+        save_startup,
+        check_startup_cache,
+        get_cache_stats,
+        get_stale_startups,
+        get_trustmrr_urls,
+        plan_scraping_batch,
+    ] + mcp_tools
+
+    return Agent(
+        model=load_haiku_model(),
+        session_manager=session_manager,
+        system_prompt=SCRAPING_SYSTEM_PROMPT,
+        tools=scraping_tools,
+    )
+
+
+def create_evaluation_agent(code_interpreter, mcp_tools: list, session_manager) -> Agent:
+    """
+    Create a Sonnet-based agent for strategic analysis.
+    Uses more capable model for evaluation and reasoning.
+    """
+    evaluation_tools = [
+        code_interpreter.code_interpreter,
+        evaluate_startup,
+        get_opportunities,
+        calculate_deal_score,
+        check_startup_cache,
+        get_cache_stats,
+        get_cost_metrics,
+    ] + mcp_tools
+
+    return Agent(
+        model=load_model(),
+        session_manager=session_manager,
+        system_prompt=SYSTEM_PROMPT,
+        tools=evaluation_tools,
+    )
+
+
+def create_general_agent(code_interpreter, mcp_tools: list, session_manager) -> Agent:
+    """
+    Create a full-featured Sonnet agent with all tools.
+    Used for general queries and mixed workloads.
+    """
+    all_tools = [
+        code_interpreter.code_interpreter,
+        save_startup,
+        evaluate_startup,
+        get_opportunities,
+        calculate_deal_score,
+        get_trustmrr_urls,
+        check_startup_cache,
+        get_cache_stats,
+        get_stale_startups,
+        plan_scraping_batch,
+        get_cost_metrics,
+    ] + mcp_tools
+
+    return Agent(
+        model=load_model(),
+        session_manager=session_manager,
+        system_prompt=SYSTEM_PROMPT,
+        tools=all_tools,
+    )
+
+
+async def execute_scraping_pipeline(
+    prompt: str, haiku_agent: Agent, sonnet_agent: Agent, max_retries: int = 3
+):
+    """
+    Execute a two-stage pipeline: Haiku scrapes, then Sonnet evaluates.
+    Includes retry logic with exponential backoff for scraping failures.
+    """
+    import asyncio
+
+    # Stage 1: Haiku scraping with retry logic
+    scraping_prompt = f"""
+    Extract and save startup data based on this request:
+    {prompt}
+
+    Remember to:
+    1. Check cache first with check_startup_cache()
+    2. Use plan_scraping_batch() for batch optimization
+    3. Process in batches of 5 to respect rate limits
+    4. Save each discovered startup with save_startup()
+    5. Report which slugs were saved/updated
+    """
+
+    haiku_result = None
+    for attempt in range(max_retries):
+        try:
+            haiku_response_parts = []
+            async for event in haiku_agent.stream_async(scraping_prompt):
+                if "data" in event and isinstance(event["data"], str):
+                    haiku_response_parts.append(event["data"])
+                    yield event["data"]
+
+            haiku_result = "".join(haiku_response_parts)
+            break  # Success, exit retry loop
+        except Exception as e:
+            if attempt < max_retries - 1:
+                wait_time = 2**attempt  # Exponential backoff: 1s, 2s, 4s
+                yield f"\n⚠️ Scraping error (attempt {attempt + 1}/{max_retries}): {e}. Retrying in {wait_time}s...\n"
+                await asyncio.sleep(wait_time)
+            else:
+                yield f"\n❌ Scraping failed after {max_retries} attempts: {e}\n"
+                return  # Don't proceed to evaluation on failure
+
+    if not haiku_result:
+        yield "\n❌ No scraping results to evaluate.\n"
+        return
+
+    # Extract saved slugs from Haiku response
+    saved_slugs = re.findall(r"Successfully saved startup: (\S+)", haiku_result)
+
+    if not saved_slugs:
+        yield "\n⚠️ No new startups were saved. Skipping evaluation.\n"
+        return
+
+    # Stage 2: Sonnet evaluation
+    yield "\n\n---\n📊 **Stage 2: Strategic Evaluation**\n---\n\n"
+
+    evaluation_prompt = f"""
+    The following startups were just scraped and saved: {", ".join(saved_slugs)}
+
+    Based on the original request:
+    {prompt}
+
+    Please evaluate these startups using the 5-criteria scoring system and provide
+    strategic recommendations (REPLICATE/IMPROVE/PIVOT/ACQUIRE/PASS) for each.
+    Use check_startup_cache() to retrieve their data, then evaluate_startup() to record scores.
+    """
+
+    async for event in sonnet_agent.stream_async(evaluation_prompt):
+        if "data" in event and isinstance(event["data"], str):
+            yield event["data"]
+
+
 @app.entrypoint
 async def invoke(payload, context):
+    global _cost_metrics
+    _cost_metrics = CostMetrics()  # Reset metrics for new session
+
     session_id = getattr(context, "session_id", "default")
+    prompt = payload.get("prompt", "")
 
     # Configure memory
     session_manager = None
@@ -540,42 +980,54 @@ async def invoke(payload, context):
 
     with mcp_client as client:
         # Get MCP Tools
-        tools = client.list_tools_sync()
+        mcp_tools = client.list_tools_sync()
 
-        # Create agent
-        agent = Agent(
-            model=load_model(),
-            session_manager=session_manager,
-            system_prompt=SYSTEM_PROMPT,
-            tools=[
-                code_interpreter.code_interpreter,
-                save_startup,
-                evaluate_startup,
-                get_opportunities,
-                calculate_deal_score,
-                get_trustmrr_urls,
-                check_startup_cache,
-                get_cache_stats,
-                get_stale_startups,
-            ]
-            + tools,
-        )
+        # Classify request for intelligent routing
+        request_type = classify_request(prompt)
+        log.info("Request classified as: %s", request_type)
 
-        # Execute and format response
-        stream = agent.stream_async(payload.get("prompt"))
+        # Route to appropriate agent(s)
+        if request_type == "haiku":
+            # Pure scraping - use Haiku (cheaper)
+            log.info("Routing to Haiku agent for scraping")
+            agent = create_scraping_agent(mcp_tools, session_manager)
+            async for event in agent.stream_async(prompt):
+                if "data" in event and isinstance(event["data"], str):
+                    yield event["data"]
 
-        async for event in stream:
-            # Handle Text parts of the response
-            if "data" in event and isinstance(event["data"], str):
-                yield event["data"]
+        elif request_type == "pipeline":
+            # Mixed request - use pipeline (Haiku → Sonnet)
+            log.info("Routing to sequential pipeline (Haiku → Sonnet)")
+            haiku_agent = create_scraping_agent(mcp_tools, session_manager)
+            sonnet_agent = create_evaluation_agent(code_interpreter, mcp_tools, session_manager)
+            async for chunk in execute_scraping_pipeline(prompt, haiku_agent, sonnet_agent):
+                yield chunk
 
-            # Implement additional handling for other events
-            # if "toolUse" in event:
-            #   # Process toolUse
+        elif request_type == "sonnet_or_pipeline":
+            # Evaluation request - check cache to decide routing
+            potential_slugs = re.findall(r"\b[a-z][a-z0-9-]{2,30}\b", prompt.lower())
+            if potential_slugs and await check_all_cached(potential_slugs[:10]):
+                # All cached - use Sonnet directly
+                log.info("All data cached, routing to Sonnet for evaluation")
+                agent = create_evaluation_agent(code_interpreter, mcp_tools, session_manager)
+                async for event in agent.stream_async(prompt):
+                    if "data" in event and isinstance(event["data"], str):
+                        yield event["data"]
+            else:
+                # Need to scrape first
+                log.info("Cache miss, routing to sequential pipeline")
+                haiku_agent = create_scraping_agent(mcp_tools, session_manager)
+                sonnet_agent = create_evaluation_agent(code_interpreter, mcp_tools, session_manager)
+                async for chunk in execute_scraping_pipeline(prompt, haiku_agent, sonnet_agent):
+                    yield chunk
 
-            # Handle end of stream
-            # if "result" in event:
-            #    yield(format_response(event["result"]))
+        else:
+            # General query - use full Sonnet agent
+            log.info("Routing to general Sonnet agent")
+            agent = create_general_agent(code_interpreter, mcp_tools, session_manager)
+            async for event in agent.stream_async(prompt):
+                if "data" in event and isinstance(event["data"], str):
+                    yield event["data"]
 
 
 def format_response(result) -> str:

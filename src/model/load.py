@@ -21,10 +21,23 @@ def _get_api_key() -> str:
 
 def load_model() -> AnthropicModel:
     """
-    Get authenticated Anthropic model client.
+    Get authenticated Anthropic Sonnet model client.
+    Used for strategic analysis, evaluation, and complex reasoning.
     """
     return AnthropicModel(
         client_args={"api_key": _get_api_key()},
         model_id="claude-sonnet-4-5-20250929",
         max_tokens=5000,
+    )
+
+
+def load_haiku_model() -> AnthropicModel:
+    """
+    Get authenticated Anthropic Haiku model client.
+    Used for scraping, data extraction, and cache operations (12x cheaper than Sonnet).
+    """
+    return AnthropicModel(
+        client_args={"api_key": _get_api_key()},
+        model_id="claude-haiku-4-5-20250929",
+        max_tokens=3000,
     )
